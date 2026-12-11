@@ -86,6 +86,10 @@ derivpath = {g: SOURCE_DIR / f"conn_{g}" for g in ["ncbp", "ncbphc"]}
 N_JOBS = 4
 OVERWRITE = False
 MIN_EPOCHS = 50
+EPOCH_DURATION = float(os.environ.get("EEG_EPOCH_DURATION", "5"))
+EPOCH_OVERLAP = float(os.environ.get("EEG_EPOCH_OVERLAP", "2.5"))
+if EPOCH_DURATION <= 0 or not 0 <= EPOCH_OVERLAP < EPOCH_DURATION:
+    raise ValueError("Expected positive epoch duration and 0 <= overlap < duration")
 RANGE = (1.0, 45.0)
 N_RESAMPLES = 5000
 SEED = 42

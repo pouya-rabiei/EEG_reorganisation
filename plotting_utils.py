@@ -16,11 +16,11 @@ SIGNIFICANCE_FONTSIZE = 17
 
 
 def add_significance_brackets(ax, contrasts, order, category, offsets, show=True):
-    """Mark saved interaction-supported contrasts; no statistical tests are run."""
+    """Mark saved FDR-significant contrasts; no statistical tests are run."""
     if not show or contrasts is None or contrasts.empty:
         return
     supported = contrasts.loc[
-        contrasts.passes_interaction_gate.astype(str).str.lower().eq("true")
+        contrasts.p_corrected.lt(0.05)
     ]
     low, high = ax.dataLim.ymin, ax.dataLim.ymax
     step = max(high - low, abs(high) * .01, .001) * .14
@@ -80,7 +80,8 @@ def plot_network_boxes(data, con, metric, label, output_dir, contrasts=None,
                       edgecolor="none", linewidth=0, zorder=4)
         ax.set_xlabel("Network", fontsize=18)
         ax.set_ylabel(label, fontsize=18)
-        ax.set_title(f"{conn_labels[con]} · {band} · {label}",
+        title_label = "Within-network connectivity" if metric == "mean_within_connectivity" else label
+        ax.set_title(f"{conn_labels[con]} · {band}\n{title_label}",
                      fontsize=20, fontweight="bold", pad=12)
         ax.tick_params(labelsize=16)
         plt.setp(ax.get_xticklabels(), rotation=30, ha="right")
@@ -114,7 +115,7 @@ def plot_rainclouds(data, estimates, contrasts, output_dir, metric_labels):
         supported = contrasts.loc[
             contrasts.con_type.eq(con) & contrasts.band.eq(band)
             & contrasts.metric.eq(metric) & contrasts.network.eq(network)
-            & contrasts.passes_interaction_gate.eq(True)
+            & contrasts.p_corrected.lt(0.05)
         ]
         fig, ax = plt.subplots(figsize=(9, 6))
         for x, group in enumerate(PLOT_GROUPS):

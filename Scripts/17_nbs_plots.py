@@ -1,4 +1,4 @@
-"""NBS heatmaps and connectomes from saved results."""
+"""Age/sex-adjusted NBS heatmaps and connectomes from saved results."""
 
 import numpy as np
 import pandas as pd
@@ -86,9 +86,10 @@ def main():
         ax.set_ylabel("Network", fontsize=18)
         scalar = ScalarMappable(norm=norm, cmap=cmap)
         cbar = fig.colorbar(scalar, cax=fig.add_axes([0.86, 0.25, 0.025, 0.54]))
-        cbar.set_label("Edgewise t", fontsize=16)
+        cbar.set_label("Age- and sex-adjusted t", fontsize=16)
         cbar.ax.tick_params(labelsize=14)
         fig.savefig(heatmap_file, dpi=600, bbox_inches="tight", facecolor="white")
+        fig.savefig(heatmap_file.with_suffix(".png"), dpi=600, bbox_inches="tight", facecolor="white")
         plt.close(fig)
         fig, ax = plt.subplots(figsize=(13, 6.5))
         fig.subplots_adjust(left=0.03, right=0.9, top=0.78, bottom=0.26)
@@ -121,7 +122,7 @@ def main():
             axes=ax,
         )
         cbar = fig.colorbar(scalar, cax=fig.add_axes([0.93, 0.29, 0.015, 0.4]))
-        cbar.set_label("Edgewise t", fontsize=16)
+        cbar.set_label("Age- and sex-adjusted t", fontsize=16)
         cbar.ax.tick_params(labelsize=14)
         fig.legend(
             handles=[
@@ -135,12 +136,15 @@ def main():
             fontsize=13,
         )
         fig.savefig(connectome_file, dpi=600, bbox_inches="tight", facecolor="white")
+        fig.savefig(connectome_file.with_suffix(".png"), dpi=600, bbox_inches="tight", facecolor="white")
         plt.close(fig)
 
     parcel_info = load_parcels()
     labels = parcel_info["ROI Name"].tolist()
     edges = pd.read_csv(comparison_dir / "nbs_edges_all_pairs_thresholds.csv")
     components = pd.read_csv(comparison_dir / "nbs_components_all_pairs_thresholds.csv")
+    if not components["statistic"].eq("OLS t adjusted for age and sex (Freedman-Lane)").all():
+        raise ValueError("Expected age/sex-adjusted NBS results; do not relabel older unadjusted tests")
     keys = [
         "first_group",
         "second_group",

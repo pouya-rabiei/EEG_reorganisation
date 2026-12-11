@@ -9,6 +9,7 @@ import bct
 from joblib import Parallel, delayed
 from config import (
     DENSITY,
+    EPOCH_DURATION,
     RANGE,
     NETWORK_ORDER,
     WITHIN_NETWORKS,
@@ -87,14 +88,16 @@ def collect_connectivity(subject_info=None):
                     idx = indices[network]
                     block = matrix[np.ix_(idx, idx)]
                     upper = np.triu_indices(len(idx), 1)
-                    # Threshold the original network submatrix, not the whole-brain graph.
-                    network_adj, network_cutoff = threshold_binary(block, within_network=True)
-                    clustering, efficiency = graph_metrics(network_adj)
                     within_rows.append({
                         **common, "network": network,
                         "mean_within_connectivity": float(block[upper].mean()),
                         "n_rois_in_network": len(idx),
                     })
+                    if network not in TOPOLOGY_NETWORKS:
+                        continue
+                    # Threshold the original network submatrix, not the whole-brain graph.
+                    network_adj, network_cutoff = threshold_binary(block, within_network=True)
+                    clustering, efficiency = graph_metrics(network_adj)
                     topology_rows.append({
                         **common, "network": network,
                         "within_network_clustering": clustering,
@@ -156,6 +159,7 @@ def main(connectivity_only=False):
         line_noise_buffer=3,
     ):
         fooof_rows = []
+        fit_status_rows = []
         peak_rows = []
         flattened_rows = []
         roi_psd_raw_dict = {}
@@ -202,6 +206,7 @@ def main(connectivity_only=False):
             freqs_fooof = freqs_fooof[valid]
             psd_fooof = psd_fooof[valid]
             if len(freqs_fooof) < 3:
+                fit_status_rows.append({"roi": roi_name, "status": "failed", "reason": "Fewer than three valid PSD bins"})
                 continue
             fm = FOOOF(
                 peak_width_limits=peak_width_limits,
@@ -214,9 +219,12 @@ def main(connectivity_only=False):
             try:
                 fm.fit(freqs_fooof, psd_fooof)
             except Exception as e:
+                fit_status_rows.append({"roi": roi_name, "status": "failed", "reason": f"{type(e).__name__}: {e}"})
                 continue
             if not fm.has_model:
+                fit_status_rows.append({"roi": roi_name, "status": "failed", "reason": "FOOOF returned no fitted model"})
                 continue
+            fit_status_rows.append({"roi": roi_name, "status": "success", "reason": ""})
             flattened_log = fm.power_spectrum - fm._ap_fit
             for f, flat_val in zip(fm.freqs, flattened_log):
                 flattened_rows.append(
@@ -282,7 +290,17 @@ def main(connectivity_only=False):
         roi_psd_raw_df.index.name = "frequency"
         roi_psd_interp_df = pd.DataFrame(roi_psd_interp_dict, index=freqs_interp)
         roi_psd_interp_df.index.name = "frequency"
-        return (fooof_df, peaks_df, roi_psd_raw_df, roi_psd_interp_df, flattened_df)
+        fit_status_df = pd.DataFrame(fit_status_rows)
+        if not fooof_df.empty:
+            fit_status_df = fit_status_df.merge(
+                fooof_df[["roi", "n_peaks", "alpha_pw"]], on="roi", how="left", validate="one_to_one"
+            )
+        else:
+            fit_status_df["n_peaks"] = np.nan
+            fit_status_df["alpha_pw"] = np.nan
+        fit_status_df["no_peaks_detected"] = fit_status_df.status.eq("success") & fit_status_df.n_peaks.eq(0)
+        fit_status_df["no_alpha_peak_detected"] = fit_status_df.status.eq("success") & fit_status_df.alpha_pw.isna()
+        return (fooof_df, peaks_df, roi_psd_raw_df, roi_psd_interp_df, flattened_df, fit_status_df)
 
     def band_specific_source_stcs(epochs, forward, l_freq, h_freq):
         ep_band = epochs.copy().filter(
@@ -291,7 +309,7 @@ def main(connectivity_only=False):
         data_cov = mne.compute_covariance(
             ep_band, method="empirical", keep_sample_mean=True, verbose=False
         )
-        rank = mne.compute_rank(ep_band, rank="info", verbose=False)
+        rank = mne.compute_rank(ep_band, rank=None, verbose=False)
         filters = make_lcmv(
             ep_band.info,
             forward,
@@ -306,7 +324,7 @@ def main(connectivity_only=False):
             ep_band, filters, return_generator=False, verbose=False
         )
         del ep_band, data_cov, filters
-        return stcs
+        return stcs, rank
 
     def band_connectivity(stcs, sfreq, l_freq, h_freq):
         con = spectral_connectivity_epochs(
@@ -330,7 +348,7 @@ def main(connectivity_only=False):
                 data=vtcs,
                 orthogonalize="pairwise",
                 log=False,
-                absolute=True,
+                absolute=False,
                 verbose=False,
             )
             .combine()
@@ -355,10 +373,13 @@ def main(connectivity_only=False):
             raise ValueError(
                 f"Forward solution contains {forward['nsource']} sources, but {n_rois} ROI labels were provided"
             )
+        rank_rows = []
         for band, (l_freq, h_freq) in freq_bands.items():
-            stcs = band_specific_source_stcs(
+            stcs, rank = band_specific_source_stcs(
                 epochs=epochs, forward=forward, l_freq=l_freq, h_freq=h_freq
             )
+            rank_rows.append({"band": band, "eeg_rank": rank["eeg"], "n_channels": len(epochs.ch_names), "rank_method": "data"})
+            pd.DataFrame(rank_rows).to_csv(sub_out / f"{sub_id}_connectivity_rank.csv", index=False)
             dwpli, aec = band_connectivity(
                 stcs=stcs, sfreq=sfreq, l_freq=l_freq, h_freq=h_freq
             )
@@ -381,6 +402,7 @@ def main(connectivity_only=False):
     def expected_subject_outputs(sub_out, sub_id):
         expected = [
             sub_out / f"{sub_id}_source_fooof_roi.csv",
+            sub_out / f"{sub_id}_source_fooof_fit_status.csv",
             sub_out / f"{sub_id}_source_fooof_peaks.csv",
             sub_out / f"{sub_id}_source_psd_roi_raw.csv",
             sub_out / f"{sub_id}_source_psd_roi_interp.csv",
@@ -408,7 +430,7 @@ def main(connectivity_only=False):
         if subject_already_done(sub_out, sub_id) and (not overwrite):
             return {"group": group, "subject": sub_id, "status": "skipped", "error": ""}
         try:
-            epoch_file = Path(datapath) / sub_id / f"{sub_id}_5s-epo.fif"
+            epoch_file = Path(datapath) / sub_id / f"{sub_id}_{EPOCH_DURATION:g}s-epo.fif"
             if not epoch_file.exists():
                 epoch_files = sorted(glob(opj(datapath, sub_id, "*_ar-epo.fif")))
                 if len(epoch_files) != 1:
@@ -438,7 +460,10 @@ def main(connectivity_only=False):
             data_cov = mne.compute_covariance(
                 epoch, method="empirical", keep_sample_mean=True, verbose=False
             )
-            rank = mne.compute_rank(epoch, rank="info", verbose=False)
+            rank = mne.compute_rank(epoch, rank=None, verbose=False)
+            pd.DataFrame([{"band": "broadband", "eeg_rank": rank["eeg"], "n_channels": len(epoch.ch_names), "rank_method": "data"}]).to_csv(
+                sub_out / f"{sub_id}_spectral_rank.csv", index=False
+            )
             filters = make_lcmv(
                 epoch.info,
                 forward,
@@ -458,7 +483,7 @@ def main(connectivity_only=False):
                 raise ValueError(
                     f"STC contains {vir_ts.shape[1]} sources, but {len(roi)} labels were provided"
                 )
-            fooof_df, peaks_df, roi_psd_raw_df, roi_psd_interp_df, flattened_df = (
+            fooof_df, peaks_df, roi_psd_raw_df, roi_psd_interp_df, flattened_df, fit_status_df = (
                 compute_source_psd_fooof_roi(
                     vir_ts=vir_ts,
                     sfreq=epoch.info["sfreq"],
@@ -477,6 +502,9 @@ def main(connectivity_only=False):
                     line_noise_buffer=3,
                 )
             )
+            fit_status_df.to_csv(sub_out / f"{sub_id}_source_fooof_fit_status.csv", index=False)
+            if fooof_df.empty:
+                raise RuntimeError("All FOOOF fits failed; see saved fit-status table")
             fooof_df.to_csv(sub_out / f"{sub_id}_source_fooof_roi.csv", index=False)
             peaks_df.to_csv(sub_out / f"{sub_id}_source_fooof_peaks.csv", index=False)
             roi_psd_raw_df.to_csv(sub_out / f"{sub_id}_source_psd_roi_raw.csv")
@@ -494,6 +522,7 @@ def main(connectivity_only=False):
                     {
                         "network": net,
                         "n_rois": int(mask.sum()),
+                        "n_alpha_peaks_detected": int(tmp["alpha_pw"].notna().sum()),
                         "offset_mean": tmp["offset"].mean(),
                         "offset_sd": tmp["offset"].std(),
                         "exponent_mean": tmp["exponent"].mean(),
@@ -557,7 +586,11 @@ def main(connectivity_only=False):
         net: np.flatnonzero(pos["ROI Name"].str.split("_").str[2].eq(net))
         for net in NETWORK_ORDER
     }
-    rr = pos[["R", "A", "S"]].to_numpy(float) / 1000
+    mni305_to_mni152 = np.array([[ 0.9975, -0.0073,  0.0176, -0.0429],
+              [ 0.0146,  1.0009, -0.0024,  1.5496],
+              [-0.0130, -0.0093,  0.9971,  1.1840],
+              [ 0,       0,       0,       1     ]])   # MNI305 -> MNI152
+    rr = mne.transforms.apply_trans(np.linalg.inv(mni305_to_mni152), pos[["R", "A", "S"]].to_numpy(float)) / 1000
     if OVERWRITE or any(
         (
             not subject_already_done(derivpath[row.group] / row.subject, row.subject)
@@ -600,7 +633,7 @@ def main(connectivity_only=False):
         return
     spectral_tables = {
         name: []
-        for name in ["fooof_network_summary", "fooof_roi", "fooof_peak", "psd_interp"]
+        for name in ["fooof_network_summary", "fooof_roi", "fooof_peak", "psd_interp", "fooof_fit_status"]
     }
     for person in subject_info.to_dict("records"):
         group, sub = (person["group"], person["subject"])
@@ -609,6 +642,7 @@ def main(connectivity_only=False):
             ("fooof_network_summary", "fooof_network_summary"),
             ("fooof_roi", "fooof_roi"),
             ("fooof_peak", "fooof_peaks"),
+            ("fooof_fit_status", "fooof_fit_status"),
         ]:
             table = pd.read_csv(folder / f"{sub}_source_{suffix}.csv")
             spectral_tables[name].append(table.assign(**person))

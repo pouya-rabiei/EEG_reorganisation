@@ -97,9 +97,6 @@ def main():
         pairwise["omnibus_p_corrected"] = pairwise["metric"].map(
             omnibus.set_index("metric")["p_corrected"]
         )
-        pairwise["passes_omnibus_gate"] = pairwise["p_corrected"].lt(0.05) & pairwise[
-            "omnibus_p_corrected"
-        ].lt(0.05)
         descriptives.to_csv(
             output_dir / "qc_descriptives_three_groups.csv", index=False
         )

@@ -11,7 +11,8 @@ from mne.preprocessing import ICA, annotate_amplitude
 from mne_icalabel import label_components
 from pyprep.find_noisy_channels import NoisyChannels
 import matplotlib.pyplot as plt
-from config import N_JOBS, OVERWRITE, PREPROCESS_DIR, basepath, derivpath
+from config import N_JOBS, OVERWRITE, PREPROCESS_DIR, SEED, basepath
+from config import EPOCH_DURATION, EPOCH_OVERLAP
 
 
 def main():
@@ -131,7 +132,7 @@ def main():
         raw.notch_filter(freqs=group_info["notch_hz"], verbose="ERROR")
         raw.filter(l_freq=1, h_freq=100, verbose="ERROR")
         raw.resample(250, verbose="ERROR")
-        noisy_detector = NoisyChannels(raw)
+        noisy_detector = NoisyChannels(raw, random_state=SEED)
         noisy_detector.find_all_bads(ransac=True)
         raw.info["bads"] = sorted(set(raw.info["bads"] + noisy_detector.get_bads()))
         if "FCz" not in raw.ch_names:
@@ -152,7 +153,7 @@ def main():
             preload=True,
             verbose=False,
         )
-        ica = ICA(method="infomax", fit_params=dict(extended=True), random_state=42)
+        ica = ICA(method="infomax", fit_params=dict(extended=True), random_state=SEED)
         ica_picks = mne.pick_types(ica_epochs.info, eeg=True, exclude="bads")
         ica.fit(ica_epochs, picks=ica_picks, verbose="ERROR")
         ica_labels = label_components(ica_epochs, ica, method="iclabel")
@@ -229,12 +230,14 @@ def main():
         psd_fig = raw_psd.plot(show=False)
         psd_fig.savefig(sub_out / f"{sub_id}_psd.svg", dpi=600)
         plt.close(psd_fig)
-        events = mne.make_fixed_length_events(raw, id=1, duration=5, overlap=2.5)
+        events = mne.make_fixed_length_events(
+            raw, id=1, duration=EPOCH_DURATION, overlap=EPOCH_OVERLAP
+        )
         epochs = mne.Epochs(
             raw,
             events,
             tmin=0,
-            tmax=5 - 1 / raw.info["sfreq"],
+            tmax=EPOCH_DURATION - 1 / raw.info["sfreq"],
             baseline=None,
             reject=None,
             flat=None,
@@ -249,7 +252,7 @@ def main():
             n_interpolate=np.array([1, 2, 4, 6, 8]),
             picks=["eeg"],
             thresh_method="random_search",
-            random_state=42,
+            random_state=SEED,
             n_jobs=1,
             verbose=False,
         )
@@ -309,7 +312,7 @@ def main():
         if not pending:
             continue
         keep_iz = all_subjects_have_iz(subjects, group_info, datapath)
-        results = Parallel(n_jobs=N_JOBS)(
+        results = Parallel(n_jobs=N_JOBS, return_as="generator_unordered")(
             (
                 delayed(process_one_subject)(
                     s, group_key, group_info, datapath, output, keep_iz
@@ -323,6 +326,13 @@ def main():
                 rows.append({"subject": subject, **stats})
             else:
                 errors.append({"subject": subject, "error": error})
+            checkpoint = pd.DataFrame(rows)
+            if not previous.empty:
+                checkpoint = pd.concat([previous.loc[~previous.subject.isin(pending)], checkpoint], ignore_index=True)
+            if not checkpoint.empty:
+                checkpoint.to_csv(stats_file, index=False)
+            pd.DataFrame(errors, columns=["subject", "error"]).to_csv(output / "preprocessing_errors.csv", index=False)
+            print(f"{group_key} {subject}: {'success' if error is None else 'failed'} ({len(rows) + len(errors)}/{len(pending)})", flush=True)
         updated = pd.DataFrame(rows)
         if not previous.empty:
             updated = pd.concat(

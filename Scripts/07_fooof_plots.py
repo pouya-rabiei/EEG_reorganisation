@@ -16,18 +16,7 @@ from plotting_utils import add_significance_brackets, SHOW_SIGNIFICANCE
 def main(boxes_only=False):
     fooof_net_all = pd.read_csv(spectral_dir / "fooof_network_summary_all_groups.csv")
     contrast_file = spectral_dir / "FOOOF_network_GEE_contrasts.csv"
-    if not contrast_file.exists():
-        contrast_file = spectral_dir / "FOOOF_network_GEE_contrastsss.csv"
     fooof_contrasts_df = pd.read_csv(contrast_file)
-    if "passes_interaction_gate" not in fooof_contrasts_df:
-        omnibus = pd.read_csv(spectral_dir / "FOOOF_network_GEE_omnibus.csv")
-        interaction = omnibus.loc[omnibus.term.eq("analysis_group:network")]
-        interaction_p = fooof_contrasts_df.metric.map(
-            interaction.set_index("metric").p_corrected
-        )
-        fooof_contrasts_df["passes_interaction_gate"] = (
-            fooof_contrasts_df.p_corrected.lt(.05) & interaction_p.lt(.05)
-        )
     fooof_glass_dir = spectral_dir / "FOOOF_GLASS_BRAIN"
     if not boxes_only:
         fooof_roi_plot = pd.read_csv(spectral_dir / "fooof_roi_all_groups.csv")
@@ -375,20 +364,17 @@ def main(boxes_only=False):
                     "p_fdr",
                     "significant_fdr",
                     "interaction_p_corrected",
-                    "passes_interaction_gate",
                 ],
             ].copy()
             sig_effect_df = effect_df[
                 [
                     "roi",
                     "adjusted_hedges_g",
-                    "significant_fdr",
-                    "passes_interaction_gate",
+                    "p_fdr",
                 ]
             ].copy()
             sig_effect_df["sig_adjusted_hedges_g"] = np.where(
-                sig_effect_df["significant_fdr"].eq(True)
-                & sig_effect_df["passes_interaction_gate"].eq(True),
+                sig_effect_df["p_fdr"].lt(0.05),
                 sig_effect_df["adjusted_hedges_g"],
                 0.0,
             )

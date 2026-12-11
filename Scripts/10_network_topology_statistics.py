@@ -228,10 +228,6 @@ def main():
     contrasts = contrasts.merge(
         interaction_results, on=model_keys, how="left", validate="many_to_one"
     )
-    # Both the interaction and the contrast must pass FDR correction.
-    contrasts["passes_interaction_gate"] = contrasts["p_corrected"].lt(
-        0.05
-    ) & contrasts["interaction_p_corrected"].lt(0.05)
     models.to_csv(output_dir / "model_info.csv", index=False, na_rep="NA")
     pd.DataFrame(adjusted_rows).to_csv(output_dir / "GEE_adjusted_means.csv", index=False, na_rep="NA")
     terms.to_csv(output_dir / "GEE_omnibus.csv", index=False, na_rep="NA")

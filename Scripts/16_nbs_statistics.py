@@ -1,13 +1,14 @@
-"""Unadjusted pooled-t NBS across three thresholds."""
+"""Age/sex-adjusted NBS with Freedman-Lane residual permutations."""
 
 import json
+import os
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from scipy.stats import t
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 from threadpoolctl import threadpool_limits
+from freedman_lane import FreedmanLaneT
 from config import (
     NBS_ALPHA,
     NBS_BANDS,
@@ -62,31 +63,6 @@ def main():
             raise ValueError(f"No NBS input matrices for {con}, {band}")
         return (np.stack(vectors), pd.DataFrame(participants), missing)
 
-    def nbs_pooled_t_from_membership(values, membership, n_first):
-        n_total = values.shape[0]
-        n_second = n_total - n_first
-        centred = values - values.mean(axis=0)
-        total_sum = centred.sum(axis=0)
-        total_squares = (centred * centred).sum(axis=0)
-        first_sum = membership @ centred
-        first_squares = membership @ (centred * centred)
-        second_sum = total_sum - first_sum
-        second_squares = total_squares - first_squares
-        variance = (
-            first_squares
-            - first_sum**2 / n_first
-            + second_squares
-            - second_sum**2 / n_second
-        ) / (n_total - 2)
-        denominator = np.sqrt(np.maximum(variance, 0) * (1 / n_first + 1 / n_second))
-        difference = first_sum / n_first - second_sum / n_second
-        return np.divide(
-            difference,
-            denominator,
-            out=np.zeros_like(difference),
-            where=denominator > 0,
-        )
-
     def nbs_edge_components(t_values, threshold, edge_i, edge_j, n_rois, labels=True):
         active = np.flatnonzero(np.abs(t_values) > threshold)
         edge_labels = np.zeros(len(t_values), dtype=np.int32) if labels else None
@@ -109,6 +85,7 @@ def main():
         first_values,
         second_values,
         n_rois,
+        covariates,
         thresholds=NBS_THRESH_LIST,
         k=NBS_K,
         seed=NBS_SEED,
@@ -121,9 +98,8 @@ def main():
         edge_i, edge_j = np.triu_indices(n_rois, k=1)
         observed_membership = np.zeros((1, n_total))
         observed_membership[0, :n_first] = 1
-        observed_t = nbs_pooled_t_from_membership(values, observed_membership, n_first)[
-            0
-        ]
+        model = FreedmanLaneT(values, observed_membership[0], covariates)
+        observed_t = model.t_values([np.arange(n_total)])[0]
         observed = [
             nbs_edge_components(observed_t, t, edge_i, edge_j, n_rois)
             for t in thresholds
@@ -133,10 +109,8 @@ def main():
         with threadpool_limits(limits=1):
             for start in range(0, k, NBS_BATCH_SIZE):
                 count = min(NBS_BATCH_SIZE, k - start)
-                membership = np.zeros((count, n_total))
-                for index in range(count):
-                    membership[index, rng.permutation(n_total)[:n_first]] = 1
-                permuted_t = nbs_pooled_t_from_membership(values, membership, n_first)
+                permutations = [rng.permutation(n_total) for _ in range(count)]
+                permuted_t = model.t_values(permutations)
                 for index, t_values in enumerate(permuted_t):
                     for threshold_index, threshold in enumerate(thresholds):
                         null[threshold_index, start + index] = nbs_edge_components(
@@ -164,13 +138,16 @@ def main():
             metadata["analysis_group"].isin(["NCBP_trans", "NCBP_nontrans", "HC"])
         ].copy()
         metadata["subject"] = metadata["subject"].astype(str).str.strip()
+        if metadata[['age', 'sex']].isna().any().any():
+            raise ValueError('Missing age or sex: do not silently exclude participants')
         settings = {
             "thresholds": NBS_THRESH_LIST,
             "permutations": NBS_K,
             "seed": NBS_SEED,
             "comparisons": NBS_COMPARISONS,
-            "statistic": "unpaired pooled-variance t",
-            "covariates": [],
+            "statistic": "OLS group t adjusted for age and categorical sex",
+            "covariates": ["age", "sex"],
+            "permutation_scheme": "Freedman-Lane, covariate-only residual rows permuted jointly across edges",
             "tail": "both (absolute t; mixed-sign components allowed)",
             "component_measure": "edge count",
             "component_alpha": NBS_ALPHA,
@@ -187,6 +164,8 @@ def main():
                     metadata, source_paths, parcel_names, con, band
                 )
                 all_missing.extend(missing)
+                if missing:
+                    raise ValueError(f'Missing {len(missing)} matrices for {con} {band}')
                 all_participants.append(
                     participants.assign(con_type=con, freq_band=band)
                 )
@@ -198,9 +177,17 @@ def main():
                         participants["analysis_group"].eq(second).to_numpy()
                     ]
                     comparison = f"{first} vs {second}"
+                    ordered = pd.concat([
+                        participants.loc[participants.analysis_group.eq(first)],
+                        participants.loc[participants.analysis_group.eq(second)],
+                    ], ignore_index=True)
+                    age = pd.to_numeric(ordered.age, errors='raise').to_numpy(float)
+                    sex = pd.get_dummies(ordered.sex.astype(str), drop_first=True, dtype=float).to_numpy()
+                    covariates = np.column_stack([np.ones(len(ordered)), age - age.mean(), sex])
                     observed_t, results = run_nbs_thresholds(
-                        first_values, second_values, n_rois
+                        first_values, second_values, n_rois, covariates
                     )
+                    print(f'{comparison} {con} {band}: completed', flush=True)
                     t_matrix = np.zeros((n_rois, n_rois))
                     t_matrix[edge_i, edge_j] = observed_t
                     t_matrix += t_matrix.T
@@ -223,7 +210,7 @@ def main():
                             "n_permutations": NBS_K,
                             "seed": NBS_SEED,
                             "tail": "both",
-                            "statistic": "pooled t (unadjusted)",
+                            "statistic": "OLS t adjusted for age and sex (Freedman-Lane)",
                         }
                         component_rows = []
                         for component_id, (size, pvalue) in enumerate(
@@ -325,7 +312,8 @@ def main():
             pd.concat(all_edges, ignore_index=True),
         )
 
-    metadata = pd.read_csv(spectral_dir / "subject_info.csv", dtype={"subject": str})
+    input_spectral = Path(os.environ["NBS_INPUT_RESULTS"]) / "SPECTRAL" if "NBS_INPUT_RESULTS" in os.environ else spectral_dir
+    metadata = pd.read_csv(input_spectral / "subject_info.csv", dtype={"subject": str})
     run_three_group_nbs(metadata, derivpath, load_parcels(), comparison_dir)
 
 

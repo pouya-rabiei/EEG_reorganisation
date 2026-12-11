@@ -29,7 +29,7 @@ def plot_between_points(estimates, contrasts, con, band, out_dir):
     means = estimates.loc[estimates.con_type.eq(con) & estimates.band.eq(band)]
     supported = contrasts.loc[
         contrasts.con_type.eq(con) & contrasts.band.eq(band)
-        & contrasts.passes_interaction_gate.astype(str).str.lower().eq("true")
+        & contrasts.p_corrected.lt(0.05)
     ]
     offsets = dict(zip(PLOT_GROUPS, [-.23, 0, .23]))
     markers = {"NCBP_trans": "o", "NCBP_nontrans": "s", "HC": "^"}
@@ -218,9 +218,7 @@ def main(boxes_only=False):
     df_between_plot[["network_a", "network_b"]] = (
         df_between_plot["network_pair"].astype(str).str.split("__", expand=True)
     )
-    df_between_plot["plot_significant"] = df_between_plot["passes_interaction_gate"].eq(
-        True
-    )
+    df_between_plot["plot_significant"] = df_between_plot["p_corrected"].lt(0.05)
     colour_limits = (
         df_between_plot.groupby("con_type", observed=True)["beta"]
         .agg(lambda values: values.abs().max())

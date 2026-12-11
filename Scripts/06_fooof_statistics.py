@@ -33,6 +33,13 @@ def main():
         df = df[df["network"].isin(network_names)].copy()
         df[metric_col] = pd.to_numeric(df[metric_col], errors="coerce")
         df["age"] = pd.to_numeric(df["age"], errors="coerce")
+        required = ["sample_id", "analysis_group", "network", "age", "sex", metric_col]
+        inclusion = df[["sample_id", "analysis_group", "network"]].copy()
+        inclusion["metric"] = metric_col
+        inclusion["missing_outcome"] = df[metric_col].isna()
+        inclusion["missing_covariate"] = df[["age", "sex"]].isna().any(axis=1)
+        inclusion["included"] = df[required].notna().all(axis=1)
+        inclusion.to_csv(spectral_dir / f"FOOOF_{metric_col}_inclusion.csv", index=False)
         df = df.dropna(
             subset=["sample_id", "analysis_group", "network", "age", "sex", metric_col]
         ).copy()
@@ -245,10 +252,6 @@ def main():
     fooof_contrasts_df = fooof_contrasts_df.merge(
         fooof_interaction_results, on="metric", how="left", validate="many_to_one"
     )
-    # Both the interaction and the contrast must pass FDR correction.
-    fooof_contrasts_df["passes_interaction_gate"] = fooof_contrasts_df[
-        "p_corrected"
-    ].lt(0.05) & fooof_contrasts_df["interaction_p_corrected"].lt(0.05)
     fooof_models_df.to_csv(
         spectral_dir / "FOOOF_network_GEE_model_info.csv", index=False
     )
@@ -433,24 +436,23 @@ def main():
     fooof_roi_adjusted_effects_df["significant_fdr"] = (
         fooof_roi_adjusted_effects_df["p_fdr"] < 0.05
     )
-    fooof_network_plot_gates = fooof_contrasts_df[
+    fooof_network_interactions = fooof_contrasts_df[
         [
             "first_group",
             "second_group",
             "metric",
             "network",
             "interaction_p_corrected",
-            "passes_interaction_gate",
         ]
     ].copy()
-    fooof_network_plot_gates["metric"] = fooof_network_plot_gates[
+    fooof_network_interactions["metric"] = fooof_network_interactions[
         "metric"
     ].str.removesuffix("_mean")
     fooof_roi_adjusted_effects_df["network"] = (
         fooof_roi_adjusted_effects_df["roi"].astype(str).str.split("_").str[2]
     )
     fooof_roi_adjusted_effects_df = fooof_roi_adjusted_effects_df.merge(
-        fooof_network_plot_gates,
+        fooof_network_interactions,
         on=["first_group", "second_group", "metric", "network"],
         how="left",
         validate="many_to_one",

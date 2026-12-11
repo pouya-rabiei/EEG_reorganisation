@@ -184,10 +184,6 @@ def main():
         how="left",
         validate="many_to_one",
     )
-    # Both the interaction and the contrast must pass FDR correction.
-    bands_all["passes_interaction_gate"] = bands_all["p_corrected"].lt(
-        0.05
-    ) & bands_all["interaction_p_corrected"].lt(0.05)
     terms_all.to_csv(whole_brain_dir / "GEE_omnibus.csv", index=False)
     bands_all.to_csv(whole_brain_dir / "GEE_contrasts.csv", index=False)
     terms_aec = terms_all.loc[terms_all["con_type"].eq("aec")].copy()

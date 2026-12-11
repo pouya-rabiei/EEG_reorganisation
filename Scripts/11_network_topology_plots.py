@@ -20,11 +20,7 @@ METRIC_LABELS = {
 
 
 def plot_brain_maps(contrasts, output_dir):
-    supported = (
-        contrasts.passes_interaction_gate.astype(str).str.lower().isin(["true", "1"])
-        & contrasts.p_corrected.lt(.05)
-        & contrasts.interaction_p_corrected.lt(.05)
-    )
+    supported = contrasts.p_corrected.lt(.05)
     rows_all = contrasts.loc[contrasts.network.ne("Limbic")].copy()
     limits = rows_all.groupby("metric").beta.apply(lambda values: values.abs().max())
     rows_all = rows_all.loc[supported.loc[rows_all.index] & np.isfinite(rows_all.beta)]
@@ -99,9 +95,7 @@ def main():
         for metric, label in METRIC_LABELS.items():
             plot_network_boxes(data, con, metric, label, output_dir, contrasts)
     supported = contrasts.loc[
-        contrasts.passes_interaction_gate.astype(str).str.lower().isin(["true", "1"])
-        & contrasts.p_corrected.lt(.05)
-        & contrasts.interaction_p_corrected.lt(.05)
+        contrasts.p_corrected.lt(.05)
     ]
     keys = ["con_type", "band", "metric", "network"]
     raincloud_estimates = estimates.merge(supported[keys].drop_duplicates(), on=keys)
