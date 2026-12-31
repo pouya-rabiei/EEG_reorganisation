@@ -30,14 +30,16 @@ def run(script, *options):
     subprocess.run([sys.executable, str(code/(script+".py")), *options], env=env, check=True)
 
 if not args.from_subjects:
-    run("01_preprocessing")
-    run("02_features")
-run("prepare")
-run("comparisons")
-run("nulls", *(["--reuse"] if args.reuse_nulls else []))
-for script in ["analysis","synthesis","amplifier","regression"]:
-    run(script)
+    run("01_eeg_preprocessing")
+    run("02_subject_feature_extraction")
+run("03_group_data_preparation")
+run("04_group_statistical_comparisons")
+run("05_degree_preserving_null_networks", *(["--reuse"] if args.reuse_nulls else []))
+run("06_sensitivity_analyses")
+run("07_robustness_summary")
+run("08_amplifier_sensitivity")
+run("09_pain_regression")
 if not args.no_plots:
-    run("brain")
-    run("render_figures")
+    run("10_brain_surface_rendering")
+    run("11_generate_figures")
 print("Completed:",out)

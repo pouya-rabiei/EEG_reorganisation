@@ -1,4 +1,10 @@
-from analysis import *
+"""Permutation, global connectivity and leave-one-out analyses."""
+import numpy as np
+import pandas as pd
+from scipy import stats
+from statsmodels.stats.multitest import multipletests
+
+from .effect_sizes import K, P, bands, bf, cfg, diff_g, seed, source, wide
 from scipy.linalg import helmert
 def schedule(ids,n):
     z=np.arange(len(ids))<n

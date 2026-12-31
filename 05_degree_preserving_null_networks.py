@@ -1,4 +1,4 @@
-"""Degree-sequence control: python nulls.py [--test]."""
+"""Degree-sequence control: python 05_degree_preserving_null_networks.py [--test]."""
 from pathlib import Path
 import argparse, hashlib, itertools, json, time
 import numpy as np

@@ -1,4 +1,10 @@
-from analysis import *
+"""Covariate adjustments and degree-preserving network comparisons."""
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+
+from .effect_sizes import K, P, source, summarize, wide
+
 def model(y,cov):
     frame=pd.concat([y.rename('y'),P['T'],cov],axis=1).dropna()
     t=frame['T'].values

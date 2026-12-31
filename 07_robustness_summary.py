@@ -1,4 +1,10 @@
-from analysis import K, pd, os, source
+"""Summarize robustness and select efficiency measures for follow-up."""
+import os
+
+import pandas as pd
+
+from utils.effect_sizes import K, source
+
 os.chdir(source)
 def read(f):return pd.read_csv(f+'.csv').set_index(K)
 e=read('effects')
