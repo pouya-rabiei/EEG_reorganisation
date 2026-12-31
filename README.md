@@ -18,9 +18,8 @@ Set SCHAEFER_CENTROIDS to the Schaefer2018_100Parcels_7Networks_order_FSLMNI152_
 If you already have the numbered archive, you can skip raw processing:
 
     python run.py --from-subjects "PATH_TO_EEG_FINAL" --output ../check_run --reuse-nulls
-    python verify.py "PATH_TO_EEG_FINAL" ../check_run
 
-This reads 02_Subject_level (matrices, ROI PSD and FOOOF), 03_Group_level (QC, participant order and pain scores), and 04_Sensitivity_analyses (metadata and amplifier audit). It rebuilds outcomes and reruns statistics. Omit --reuse-nulls to regenerate all random graphs. Reuse requires matching seed, density settings, draws, graph metadata and adjacency arrays. Verify compares numeric tables with the archive, not raw signals or illustration pixels.
+This reads 02_Subject_level (matrices, ROI PSD and FOOOF), 03_Group_level (QC, participant order and pain scores), and 04_Sensitivity_analyses (metadata and amplifier audit). It rebuilds outcomes and reruns statistics. Omit --reuse-nulls to regenerate all random graphs. Reuse requires matching seed, density settings, draws, graph metadata and adjacency arrays.
 
 Choose a fresh output folder. Default: ../reproduction. For a partial analysis after prepare.py, --resume is only for the same inputs and settings in the same reproduction directory. Individual stages use EEG_PROJECT_ROOT, EEG_OUTPUT and optional EEG_INPUT (archive for saved-subject mode). Do not use Python -O: study checks use assertions.
 
