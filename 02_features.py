@@ -5,134 +5,13 @@ from os.path import join as opj
 from glob import glob
 import numpy as np
 import pandas as pd
-import bct
 from joblib import Parallel, delayed
-from config import (
-    DENSITY,
-    EPOCH_DURATION,
-    RANGE,
-    NETWORK_ORDER,
-    WITHIN_NETWORKS,
-    TOPOLOGY_NETWORKS,
-    N_JOBS,
-    OVERWRITE,
-    PREPROCESS_DIR,
-    SOURCE_DIR,
-    comparison_dir,
-    con_types,
-    derivpath,
-    freq_bands,
-    load_matrix,
-    load_parcels,
-    load_subject_info,
-    network_names,
-    network_pairs,
-    spectral_dir,
-)
+from config import (RANGE, NETWORK_ORDER, N_JOBS, OVERWRITE, PREPROCESS_DIR,
+                    SOURCE_DIR, freq_bands, load_parcels, load_subject_info, ARCHIVE)
 
-def threshold_binary(matrix, density=DENSITY, within_network=False):
-    """Retain the strongest proportion of unique edges, then binarize."""
-    upper = np.triu_indices(len(matrix), 1)
-    values = matrix[upper]
-    count = int(np.floor(density * len(values)))
-    # Preserve the established deterministic tie ordering for each analysis.
-    order = (np.argsort(-values, kind="stable") if within_network
-             else np.argsort(values, kind="stable")[::-1])
-    selected = order[:count]
-    if count == 0 or np.any(values[selected] <= 0):
-        raise ValueError("Too few positive edges for the requested density")
-    adjacency = np.zeros(matrix.shape, dtype=float)
-    adjacency[upper[0][selected], upper[1][selected]] = 1
-    adjacency += adjacency.T
-    return adjacency, float(values[selected].min())
-
-
-def graph_metrics(adjacency):
-    # Keep genuine zeros; clustering is NA only if no node has two neighbours.
-    clustering = (float(bct.clustering_coef_bu(adjacency).mean())
-                  if np.any(adjacency.sum(axis=1) >= 2) else np.nan)
-    efficiency = float(bct.efficiency_bin(adjacency, local=False))
-    return clustering, efficiency
-
-
-def collect_connectivity(subject_info=None):
-    """Collect existing original matrices; no EEG/source processing is rerun."""
-    info = load_subject_info() if subject_info is None else subject_info
-    parcels = load_parcels()
-    labels = parcels["ROI Name"].tolist()
-    parcel_networks = parcels["ROI Name"].str.split("_").str[2]
-    indices = {net: np.flatnonzero(parcel_networks.eq(net)) for net in NETWORK_ORDER}
-    graph_rows, topology_rows, within_rows, between_rows, files = [], [], [], [], []
-    for person in info.to_dict("records"):
-        group, subject = person["group"], person["subject"]
-        for con in con_types:
-            for band in freq_bands:
-                matrix = load_matrix(group, subject, con, band, labels)
-                common = {**person, "con_type": con, "freq_band": band}
-                files.append({
-                    **common, "matrix_file": str(
-                        derivpath[group] / subject / f"{subject}_{con}_matrix_{band}.csv"
-                    ),
-                })
-                adjacency, cutoff = threshold_binary(matrix)
-                clustering, efficiency = graph_metrics(adjacency)
-                edges = int(adjacency.sum() / 2)
-                graph_rows.append({
-                    **common, "global_clustering": clustering,
-                    "global_efficiency": efficiency, "threshold_value": cutoff,
-                    "threshold_density_target": DENSITY,
-                    "threshold_density_actual": edges / (len(matrix)*(len(matrix)-1)/2),
-                    "n_edges": edges, "n_nodes": len(matrix),
-                })
-                for network in WITHIN_NETWORKS:
-                    idx = indices[network]
-                    block = matrix[np.ix_(idx, idx)]
-                    upper = np.triu_indices(len(idx), 1)
-                    within_rows.append({
-                        **common, "network": network,
-                        "mean_within_connectivity": float(block[upper].mean()),
-                        "n_rois_in_network": len(idx),
-                    })
-                    if network not in TOPOLOGY_NETWORKS:
-                        continue
-                    # Threshold the original network submatrix, not the whole-brain graph.
-                    network_adj, network_cutoff = threshold_binary(block, within_network=True)
-                    clustering, efficiency = graph_metrics(network_adj)
-                    topology_rows.append({
-                        **common, "network": network,
-                        "within_network_clustering": clustering,
-                        "within_network_efficiency": efficiency,
-                        "threshold_density_target": DENSITY,
-                        "within_network_threshold_value": network_cutoff,
-                        "subgraph_n_nodes": len(idx),
-                        "subgraph_n_edges": int(network_adj.sum()/2),
-                        "subgraph_density_actual": float(network_adj[upper].mean()),
-                    })
-                for first, second in network_pairs:
-                    between_rows.append({
-                        **common, "network_a": first, "network_b": second,
-                        "network_pair": f"{first}__{second}",
-                        "mean_between_connectivity": float(
-                            matrix[np.ix_(indices[first], indices[second])].mean()
-                        ),
-                    })
-    for folder_name, rows, filename in [
-        ("whole_brain_topology", graph_rows, "whole_brain_metrics.csv"),
-        ("within_network_topology", topology_rows, "subject_metrics.csv"),
-        ("within_network_connectivity", within_rows, "subject_metrics.csv"),
-        ("between_network_connectivity", between_rows, "subject_metrics.csv"),
-    ]:
-        folder = comparison_dir / folder_name
-        folder.mkdir(parents=True, exist_ok=True)
-        table = pd.DataFrame(rows)
-        if folder_name == "within_network_topology":
-            table = table.loc[table.network.isin(TOPOLOGY_NETWORKS)]
-        table.to_csv(folder / filename, index=False, na_rep="NA")
-    info.to_csv(comparison_dir / "subject_info.csv", index=False)
-    pd.DataFrame(files).to_csv(comparison_dir / "connectivity_files.csv", index=False)
-
-
-def main(connectivity_only=False):
+def main():
+    if ARCHIVE:
+        raise ValueError("Archived subject features are read-only")
     import mne
     from mne.datasets import fetch_fsaverage
     from mne.beamformer import make_lcmv, apply_lcmv_epochs
@@ -348,7 +227,7 @@ def main(connectivity_only=False):
                 data=vtcs,
                 orthogonalize="pairwise",
                 log=False,
-                absolute=False,
+                absolute=False, 
                 verbose=False,
             )
             .combine()
@@ -410,8 +289,6 @@ def main(connectivity_only=False):
             sub_out / f"{sub_id}_source_fooof_flattened.csv",
             sub_out / f"{sub_id}_source_fooof_flattened_network.csv",
         ]
-        if connectivity_only:
-            expected = []
         for band in freq_bands:
             expected.append(sub_out / f"{sub_id}_dwpli_matrix_{band}.csv")
             expected.append(sub_out / f"{sub_id}_aec_matrix_{band}.csv")
@@ -430,7 +307,7 @@ def main(connectivity_only=False):
         if subject_already_done(sub_out, sub_id) and (not overwrite):
             return {"group": group, "subject": sub_id, "status": "skipped", "error": ""}
         try:
-            epoch_file = Path(datapath) / sub_id / f"{sub_id}_{EPOCH_DURATION:g}s-epo.fif"
+            epoch_file = Path(datapath) / sub_id / f"{sub_id}_5s-epo.fif"
             if not epoch_file.exists():
                 epoch_files = sorted(glob(opj(datapath, sub_id, "*_ar-epo.fif")))
                 if len(epoch_files) != 1:
@@ -452,15 +329,10 @@ def main(connectivity_only=False):
             )
             if forward["nsource"] != sum((s["nuse"] for s in src)):
                 raise RuntimeError("Forward source count does not match source space.")
-            if connectivity_only:
-                source_connectivity_all_bands(
-                    epoch, forward, src, labels, sub_out, sub_id
-                )
-                return {"group": group, "subject": sub_id, "status": "success", "error": ""}
             data_cov = mne.compute_covariance(
                 epoch, method="empirical", keep_sample_mean=True, verbose=False
             )
-            rank = mne.compute_rank(epoch, rank=None, verbose=False)
+            rank = mne.compute_rank(epoch, rank=None, verbose=False) 
             pd.DataFrame([{"band": "broadband", "eeg_rank": rank["eeg"], "n_channels": len(epoch.ch_names), "rank_method": "data"}]).to_csv(
                 sub_out / f"{sub_id}_spectral_rank.csv", index=False
             )
@@ -513,7 +385,7 @@ def main(connectivity_only=False):
                 sub_out / f"{sub_id}_source_fooof_flattened.csv", index=False
             )
             net_rows = []
-            for net in network_names:
+            for net in NETWORK_ORDER:
                 mask = fooof_df["roi"].str.contains(f"_{net}_", regex=False)
                 if not mask.any():
                     continue
@@ -537,7 +409,7 @@ def main(connectivity_only=False):
                 sub_out / f"{sub_id}_source_fooof_network_summary.csv", index=False
             )
             flat_net_rows = []
-            for net in network_names:
+            for net in NETWORK_ORDER:
                 mask = flattened_df["roi"].str.contains(f"_{net}_", regex=False)
                 if not mask.any():
                     continue
@@ -576,8 +448,10 @@ def main(connectivity_only=False):
                 "error": error_message,
             }
 
-    subject_info = load_subject_info()
-    metadata_dir = SOURCE_DIR if connectivity_only else spectral_dir
+    subject_info = load_subject_info()[["subject","analysis_group","group","age","sex","sample_id"]]
+    if subject_info.empty:
+        raise ValueError("No eligible participants")
+    metadata_dir = SOURCE_DIR
     metadata_dir.mkdir(parents=True, exist_ok=True)
     subject_info.to_csv(metadata_dir / "subject_info.csv", index=False)
     pos = load_parcels()
@@ -593,7 +467,7 @@ def main(connectivity_only=False):
     rr = mne.transforms.apply_trans(np.linalg.inv(mni305_to_mni152), pos[["R", "A", "S"]].to_numpy(float)) / 1000
     if OVERWRITE or any(
         (
-            not subject_already_done(derivpath[row.group] / row.subject, row.subject)
+            not subject_already_done(SOURCE_DIR / row.subject, row.subject)
             for row in subject_info.itertuples()
         )
     ):
@@ -606,16 +480,16 @@ def main(connectivity_only=False):
         )
         bem = str(fs_dir / "bem" / "fsaverage-5120-5120-5120-bem-sol.fif")
     status = []
-    status_file = (SOURCE_DIR if connectivity_only else comparison_dir) / "subject_processing_status.csv"
+    status_file = (SOURCE_DIR) / "subject_processing_status.csv"
     for group, participants in subject_info.groupby("group", sort=False):
-        derivpath[group].mkdir(parents=True, exist_ok=True)
+        SOURCE_DIR.mkdir(parents=True, exist_ok=True)
         for result in Parallel(n_jobs=N_JOBS, return_as="generator_unordered")(
                 (
                     delayed(process_one_subject_source_conn)(
                         s,
                         group,
-                        PREPROCESS_DIR / f"preprocess_{group}",
-                        derivpath[group],
+                        PREPROCESS_DIR,
+                        SOURCE_DIR,
                         ((58.0, 62.0),),
                         overwrite=OVERWRITE,
                     )
@@ -629,45 +503,6 @@ def main(connectivity_only=False):
         raise RuntimeError(
             "Subject extraction failed; see subject_processing_status.csv"
         )
-    if connectivity_only:
-        return
-    spectral_tables = {
-        name: []
-        for name in ["fooof_network_summary", "fooof_roi", "fooof_peak", "psd_interp", "fooof_fit_status"]
-    }
-    for person in subject_info.to_dict("records"):
-        group, sub = (person["group"], person["subject"])
-        folder = derivpath[group] / sub
-        for name, suffix in [
-            ("fooof_network_summary", "fooof_network_summary"),
-            ("fooof_roi", "fooof_roi"),
-            ("fooof_peak", "fooof_peaks"),
-            ("fooof_fit_status", "fooof_fit_status"),
-        ]:
-            table = pd.read_csv(folder / f"{sub}_source_{suffix}.csv")
-            spectral_tables[name].append(table.assign(**person))
-        psd = pd.read_csv(folder / f"{sub}_source_psd_roi_interp.csv")
-        psd["frequency"] = psd["frequency"].round(6)
-        spectral_tables["psd_interp"].append(
-            psd.melt(id_vars="frequency", var_name="roi", value_name="psd").assign(
-                **person
-            )
-        )
-    for name, tables in spectral_tables.items():
-        pd.concat(tables, ignore_index=True).to_csv(
-            spectral_dir / f"{name}_all_groups.csv", index=False
-        )
-    collect_connectivity(subject_info)
-
 
 if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--collect-connectivity", action="store_true")
-    parser.add_argument("--connectivity-only", action="store_true")
-    args = parser.parse_args()
-    if args.collect_connectivity:
-        collect_connectivity()
-    else:
-        main(connectivity_only=args.connectivity_only)
+    main()

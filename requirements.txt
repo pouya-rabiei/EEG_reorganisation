@@ -10,9 +10,13 @@ pyprep==0.7.1
 autoreject==0.4.4
 fooof==1.1.1
 bctpy==0.6.1
-nilearn==0.14.0
 nibabel==5.4.2
 matplotlib==3.11.0
-seaborn==0.13.2
 joblib==1.5.3
 threadpoolctl==3.6.0
+
+pingouin==0.6.1
+numba==0.65.1
+networkx==3.6.1
+pyvista==0.48.4
+onnxruntime==1.26.0

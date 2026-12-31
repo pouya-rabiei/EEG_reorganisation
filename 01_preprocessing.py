@@ -11,7 +11,7 @@ from mne.preprocessing import ICA, annotate_amplitude
 from mne_icalabel import label_components
 from pyprep.find_noisy_channels import NoisyChannels
 import matplotlib.pyplot as plt
-from config import N_JOBS, OVERWRITE, PREPROCESS_DIR, SEED, basepath
+from config import N_JOBS, OVERWRITE, PREPROCESS_DIR, basepath
 from config import EPOCH_DURATION, EPOCH_OVERLAP
 
 
@@ -24,15 +24,6 @@ def main():
             "session": "pre",
             "notch_hz": 60,
             "crop_mode": "fixed",
-        },
-        "ncbphc": {
-            "display_name": "NCBP-HC",
-            "data_folder": "raw_data_ncbpmc",
-            "task": "restingclose",
-            "session": None,
-            "notch_hz": 60,
-            "crop_mode": "fixed",
-            "additional_drop_channels": ["rating", "stim", "thermode"],
         },
     }
     COMMON_DROP_CHANNELS = [
@@ -132,7 +123,7 @@ def main():
         raw.notch_filter(freqs=group_info["notch_hz"], verbose="ERROR")
         raw.filter(l_freq=1, h_freq=100, verbose="ERROR")
         raw.resample(250, verbose="ERROR")
-        noisy_detector = NoisyChannels(raw, random_state=SEED)
+        noisy_detector = NoisyChannels(raw, random_state=42)
         noisy_detector.find_all_bads(ransac=True)
         raw.info["bads"] = sorted(set(raw.info["bads"] + noisy_detector.get_bads()))
         if "FCz" not in raw.ch_names:
@@ -153,7 +144,7 @@ def main():
             preload=True,
             verbose=False,
         )
-        ica = ICA(method="infomax", fit_params=dict(extended=True), random_state=SEED)
+        ica = ICA(method="infomax", fit_params=dict(extended=True), random_state=42)
         ica_picks = mne.pick_types(ica_epochs.info, eeg=True, exclude="bads")
         ica.fit(ica_epochs, picks=ica_picks, verbose="ERROR")
         ica_labels = label_components(ica_epochs, ica, method="iclabel")
@@ -192,7 +183,7 @@ def main():
             ((ica_df["label"] == "line noise") & ica_df["rejected"]).sum()
         )
         ica.apply(raw, verbose="ERROR")
-
+        
         stats["n_interp_bads"] = len(raw.info["bads"])
         raw.interpolate_bads(reset_bads=True, verbose="ERROR")
 
@@ -208,7 +199,7 @@ def main():
         raw.set_annotations(raw.annotations + bad_annotations)
         stats["n_amplitude_bad_segments"] = len(bad_annotations)
         stats["n_amplitude_bad_channels"] = len(amplitude_bad_channels)
-
+        
         # Repair newly flagged channels only when the detector returns them.
         stats["n_interp_amplitude_bads"] = len(amplitude_bad_channels)
         if amplitude_bad_channels:
@@ -216,7 +207,7 @@ def main():
                 set(raw.info["bads"]) | set(amplitude_bad_channels)
             )
             raw.interpolate_bads(reset_bads=True, verbose="ERROR")
-
+        
         raw_psd = raw.compute_psd(
             method="welch",
             fmin=1,
@@ -252,7 +243,7 @@ def main():
             n_interpolate=np.array([1, 2, 4, 6, 8]),
             picks=["eeg"],
             thresh_method="random_search",
-            random_state=SEED,
+            random_state=42,
             n_jobs=1,
             verbose=False,
         )
@@ -288,9 +279,11 @@ def main():
 
     for group_key, group_info in GROUPS.items():
         datapath = basepath / "RAW" / group_info["data_folder"]
-        output = PREPROCESS_DIR / f"preprocess_{group_key}"
+        output = PREPROCESS_DIR
         output.mkdir(parents=True, exist_ok=True)
         subjects = sorted((p.name for p in datapath.glob("sub-*") if p.is_dir()))
+        if not subjects:
+            raise FileNotFoundError(datapath)
         stats_file = output / f"process_stats_{group_key}.csv"
         previous = (
             pd.read_csv(stats_file, dtype={"subject": str})
@@ -344,6 +337,8 @@ def main():
             output / "preprocessing_errors.csv", index=False
         )
 
+        if errors:
+            raise RuntimeError("See preprocessing_errors.csv")
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,23 @@
+{
+  "seed": 181226,
+  "session": "PRE",
+  "densities": [
+    0.1,
+    0.15,
+    0.2,
+    0.25,
+    0.3
+  ],
+  "permutations": 10000,
+  "bootstrap": 5000,
+  "null_draws": 500,
+  "families": {
+    "all": 357,
+    "FOOOF": 21,
+    "whole": 16,
+    "within_topology": 96,
+    "within_FC": 56,
+    "between_FC": 168
+  },
+  "missing": "Intersection of finite participants separately per family. No imputation. Same shuffled labels across all outcomes, reuse schedule for identical participants. Reject incomplete or constant families; Welch absolute t; nonzero difference / zero SE infinite, tied zero with zero SE = 0. No PSD or NBS."
+}
