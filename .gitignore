@@ -31,7 +31,6 @@ reproduction/
 *.tsv
 *.png
 *.svg
-!plots/Fig1.svg
 *.pdf
 *.nbc
 *.nbi

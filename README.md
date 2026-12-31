@@ -37,7 +37,7 @@ Choose a fresh output folder. The default is `../reproduction`. After step 03, u
 | [06_robustness_summary.py](06_robustness_summary.py) | Combine sensitivity results and select within-network efficiency contrasts with BF10 ≥ 3. |
 | [07_amplifier_sensitivity.py](07_amplifier_sensitivity.py) | Compare device distributions and estimate amplifier-adjusted group differences. |
 | [08_pain_regression.py](08_pain_regression.py) | Fit an adjusted six-month pain model separately for each of the five selected measures. |
-| [09_brain_surface_rendering.py](09_brain_surface_rendering.py) | Save standalone brain maps for the selected networks in `03_Group_level/`. |
+| [09_brain_surface_rendering.py](09_brain_surface_rendering.py) | Render four fsaverage views per selected efficiency contrast in `Main/Fig4_surfaces/` under the figure directory. |
 | [10_generate_figures.py](10_generate_figures.py) | Export the main and supplementary figures using the scripts in [plots/](plots/). |
 
 ### Analysis details
@@ -45,6 +45,16 @@ Choose a fresh output folder. The default is `../reproduction`. After step 03, u
 - `config.py` selects participants with a known outcome and at least 50 retained epochs. Shared statistical functions live in [utils/](utils/).
 - NBS uses two-sided pooled t statistics and component extent with 5,000 permutations. The component probability is the fraction of maxima at least as large as observed. The primary absolute t threshold is 3.0, with sensitivity thresholds of 2.5, 3.5 and 4.0. Edge Bayes factors are descriptive. To run only PSD and NBS after step 03, use `python 04_group_statistical_comparisons.py psd nbs` with the same environment variables.
 - Step 08 fits `pain_6m ~ pain_baseline + age + C(sex) + z` by OLS. Each efficiency measure is standardised separately within its complete cases. Pain stays on its original scale. The model uses HC3 standard errors, t-based 95% intervals and BH correction across five EEG coefficients. All R² statistics come from the same fit. The model excludes transition status and interaction terms.
-- The plot filenames follow the manuscript figure numbers. Figure 1 uses [the original vector drawing](plots/Fig1.svg). Inkscape is optional for its PNG export. The pipeline exports Figure 4A and separate brain maps. It omits the Figure 4B forest plot and the degree-preserving analysis in Supplementary Table S15. Numerical plots are saved as PNG and editable-text SVG. Set `EEG_FIGURE_DIR` to change the destination.
+- Step 10 exports figures 2–6 and S1–S11 as PNG and editable-text SVG. Set `EEG_FIGURE_DIR` to change the destination for both steps 09 and 10.
+
+### Figure 4: within-network topology
+
+Panel A is AEC and panel B is dWPLI in both outputs. Run these commands with `EEG_OUTPUT` set to the completed study directory:
+
+    python plots/fig04_topology_heatmaps.py
+    python 09_brain_surface_rendering.py
+    python plots/fig04_topology_brain_maps.py
+
+The heatmaps show clustering and efficiency at 20% density for six networks. Colour represents Hedges’ g (transitioners minus non-transitioners); numbers are BF₁₀. Black outlines mark BF₁₀ ≥ 3. The brain maps show only efficiency contrasts meeting that threshold. Each network has one effect size, not a separate estimate per parcel. Views are left lateral, left medial, right medial and right lateral. The two outputs are independent; no forest plot or assembly script is required.
 
 Results stay in numbered directories under the output folder. The cohort counts, network schema and five selected outcomes are paper-specific checks, not defaults for an unrelated sample. Review those checks, the metadata mapping and figure layouts before adapting to another cohort.

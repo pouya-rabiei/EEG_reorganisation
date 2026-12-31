@@ -5,10 +5,10 @@ import sys
 
 plots = Path(__file__).parent / "plots"
 figures = [
-    "fig01_study_design.py",
     "fig02_spectral_activity.py",
     "fig03_whole_brain_topology.py",
-    "fig04a_network_topology.py",
+    "fig04_topology_heatmaps.py",
+    "fig04_topology_brain_maps.py",
     "fig05_connectivity.py",
     "fig06_network_based_statistic.py",
     "fig_s01_s02_pain_and_preprocessing.py",

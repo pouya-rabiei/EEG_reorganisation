@@ -2,9 +2,7 @@
 import os
 from pathlib import Path
 import numpy as np
-import pandas as pd
-from matplotlib import image
-from config import PRE, S, NETWORK_ORDER as NET
+from plots.common import NET, OUT, selected, plt
 
 import nibabel.freesurfer as fs
 import pyvista as pv
@@ -25,10 +23,10 @@ def surface(side):
     return mesh,regions,gray
 
 
-def render(side,network):
+def render(side,network,g):
     mesh,regions,gray=meshes[side]
     rgb=np.repeat(gray[:,None],3,axis=1)
-    rgb[regions==network]=32
+    rgb[regions==network]=np.round(np.array(plt.cm.turbo((g+.8)/1.6)[:3])*255)
     plot=pv.Plotter(off_screen=True,window_size=(800,560))
     plot.set_background("white")
     plot.add_mesh(mesh,scalars=rgb,rgb=True,smooth_shading=True,ambient=.46,diffuse=.54)
@@ -48,6 +46,9 @@ def render(side,network):
 
 if __name__=="__main__":
     meshes={side:surface(side) for side in ("lh","rh")}
-    for network in pd.read_csv(S/"highlighted.csv").network.unique():
-        views=render("lh",network)+render("rh",network)[::-1]
-        image.imsave(PRE/(network+".png"),np.hstack(views)[:,:,0],cmap="gray",vmin=0,vmax=255)
+    folder = OUT / "Main" / "Fig4_surfaces"
+    folder.mkdir(parents=True, exist_ok=True)
+    for row in selected().itertuples():
+        views = render("lh", row.network, row.g) + render("rh", row.network, row.g)[::-1]
+        name = f"{row.measure}_{row.network}_{row.band}.png"
+        plt.imsave(folder / name, np.hstack(views))
