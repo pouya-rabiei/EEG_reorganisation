@@ -1,4 +1,4 @@
-"""Render the network masks for the forest plot from fsaverage."""
+"""Render standalone fsaverage views of the selected networks."""
 import os
 from pathlib import Path
 import numpy as np

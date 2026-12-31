@@ -16,7 +16,5 @@ joblib==1.5.3
 threadpoolctl==3.6.0
 
 pingouin==0.6.1
-numba==0.65.1
-networkx==3.6.1
 pyvista==0.48.4
 onnxruntime==1.26.0

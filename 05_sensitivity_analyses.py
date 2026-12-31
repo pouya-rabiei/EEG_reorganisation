@@ -20,4 +20,3 @@ if __name__ == "__main__":
     effects.to_csv('effects.csv',index=False)
     inference.run()
     adjustments.adjust()
-    adjustments.null_summary()

@@ -63,7 +63,7 @@ def participants():
     return m,pain.loc[m.index].assign(group=np.where(m['T']==1,'T','NT'))
 
 def prepare(ids):
-    mats=[];meta=[];graph=[];fc=[];audit=[];seen=set();labels=None
+    graph=[];fc=[];audit=[];seen=set();labels=None
     for s,c,b in itertools.product(ids,['aec','dwpli'],bands):
         f=SOURCE_DIR/s/f'{s}_{c}_matrix_{b}.csv'
         x=pd.read_csv(f,index_col=0)
@@ -100,14 +100,11 @@ def prepare(ids):
                 row=dict(**keys,network=net,clustering=cl,efficiency=ef)
                 if d==.2:
                     assert not nonpos
-                    mats.append(np.pad(y,((0,100-n),(0,100-n))))
-                    meta.append(dict(graph_id=len(meta),**row,n=n))
                 possible=n*(n-1)//2;k=int(y.sum()/2)
                 graph.append(dict(**row,density=d,possible=possible,retained=k,actual=k/possible,unexpected=k!=int(d*possible) or nonpos>0,ties=ties,split=split,cutoff=cut,nonpositive=nonpos,isolates=sum(y.sum(0)==0),components=count,largest=np.bincount(lab).max()/n,identical=np.array_equal(prev,y),triangle_impossible=k<3 or y.sum(0).max()<2))
                 prev=y
-    for name,rows in [('density',graph),('fc',fc),('matrix_audit',audit),('graphs',meta)]:pd.DataFrame(rows).to_csv(name+'.csv',index=False)
-    np.savez('graphs.npz',adj=np.stack(mats),n=pd.DataFrame(meta).n.to_numpy())
-    print(len(audit),len(meta),pd.DataFrame(graph).isna().sum(),pd.DataFrame(graph).nonpositive.sum())
+    for name,rows in [('density',graph),('fc',fc),('matrix_audit',audit)]:pd.DataFrame(rows).to_csv(name+'.csv',index=False)
+    print(len(audit),pd.DataFrame(graph).isna().sum(),pd.DataFrame(graph).nonpositive.sum())
 
 def assemble(m,pain):
     spec_rows=[]

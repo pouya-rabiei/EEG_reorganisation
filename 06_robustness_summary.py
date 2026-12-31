@@ -22,9 +22,6 @@ for label,mask in [('all',m.family=='all'),('domain',m.family!='all')]:
     r=r.join(m[mask][['p_maxT','wild_maxT']].add_prefix(label+'_'))
 l=read('influence')
 r=r.join(l[l.level=='20'][['min_g','max_g','min_BF','max_BF','reversals','category_changes']])
-u=read('null_comparisons')
-for field,z in u.groupby('null_stat'):
-    r=r.join(z[['n_T','n_NT','g','g_low','g_high','matched_g']].add_prefix(field+'_'))
 assert len(r)==112
 r.to_csv('robustness.csv')
 h=r.reset_index()

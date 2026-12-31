@@ -1,9 +1,9 @@
-"""Covariate adjustments and degree-preserving network comparisons."""
+"""Adjust group differences for demographic factors and connectivity strength."""
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from .effect_sizes import K, P, source, summarize, wide
+from .effect_sizes import K, P, source, wide
 
 def model(y,cov):
     frame=pd.concat([y.rename('y'),P['T'],cov],axis=1).dropna()
@@ -34,20 +34,7 @@ def adjust():
             for net in dict.fromkeys(['brain',key[2]]):
                 rows.append(dict(**keys,model='global' if net=='brain' else 'local',**model(y,fc[(*key[:2],net)].rename('strength').to_frame())))
     pd.DataFrame(rows).to_csv('adjustments.csv',index=False)
-def null_summary():
-    graphs=pd.read_csv(source/'graphs.csv')
-    x=graphs.merge(pd.read_csv(source/'null_subjects.csv'),on='graph_id',validate='1:1',suffixes=('','_check'))
-    assert len(x)==4032
-    results=[]
-    for metric in ['clustering','efficiency']:
-        np.testing.assert_allclose(x[metric],x[metric+'_check'])
-        x['metric']=np.where(x.network=='brain','global_','within_network_')+metric
-        for field in ['delta','z']:
-            a=wide(x.assign(value=x[metric+'_'+field].where(x.mixing_ok)))
-            orig=wide(x.assign(value=x[metric])).where(a.notna())
-            r=summarize(a,False).join(summarize(orig,False).add_prefix('matched_'))
-            results.append(r.assign(null_stat=field))
-    pd.concat(results).to_csv('null_comparisons.csv')
-if __name__=='__main__':
+
+
+if __name__ == "__main__":
     adjust()
-    null_summary()

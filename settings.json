@@ -10,7 +10,6 @@
   ],
   "permutations": 10000,
   "bootstrap": 5000,
-  "null_draws": 500,
   "families": {
     "all": 357,
     "FOOOF": 21,
